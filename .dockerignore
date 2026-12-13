@@ -1,0 +1,7 @@
+**
+!Dockerfile
+!requirements.txt
+!netpulse/
+!netpulse/**
+**/__pycache__/
+**/*.pyc

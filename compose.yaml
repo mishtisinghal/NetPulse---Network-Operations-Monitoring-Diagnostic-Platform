@@ -1,0 +1,91 @@
+name: netpulse
+
+x-app: &app
+  image: ${NETPULSE_IMAGE:-netpulse:local}
+  build: .
+  init: true
+  security_opt:
+    - no-new-privileges:true
+  cap_drop:
+    - ALL
+  restart: unless-stopped
+
+x-backend-env: &backend-env
+  NETPULSE_DATABASE_URL: postgresql://netpulse:${NETPULSE_DB_PASSWORD:?Generate a hex password in the .env file}@db:5432/netpulse
+  NETPULSE_DEMO_MODE: ${NETPULSE_DEMO_MODE:-true}
+  NETPULSE_INTERVAL_SECONDS: ${NETPULSE_INTERVAL_SECONDS:-60}
+  NETPULSE_SLOW_MS: ${NETPULSE_SLOW_MS:-500}
+  NETPULSE_RETENTION_DAYS: ${NETPULSE_RETENTION_DAYS:-14}
+  NETPULSE_TARGETS_JSON: ${NETPULSE_TARGETS_JSON:-}
+
+services:
+  db:
+    image: postgres:16-bookworm@sha256:cd0e9518bda5f2ea667ff84d22795d089720c883f288e215d97ce57437e8ef37
+    environment:
+      POSTGRES_DB: netpulse
+      POSTGRES_USER: netpulse
+      POSTGRES_PASSWORD: ${NETPULSE_DB_PASSWORD:?Generate a hex password in the .env file}
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "netpulse", "-d", "netpulse"]
+      interval: 3s
+      timeout: 5s
+      retries: 15
+    volumes:
+      - telemetry:/var/lib/postgresql/data
+    networks: [data]
+    restart: unless-stopped
+
+  api:
+    <<: *app
+    environment: *backend-env
+    ports:
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health/ready', timeout=4).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [front, data]
+
+  dashboard:
+    <<: *app
+    command: ["python", "-m", "streamlit", "run", "netpulse/dashboard.py", "--server.address=0.0.0.0", "--server.port=8501", "--server.headless=true"]
+    environment:
+      NETPULSE_API_URL: http://api:8000
+      STREAMLIT_BROWSER_GATHER_USAGE_STATS: "false"
+      STREAMLIT_THEME_BASE: dark
+      STREAMLIT_THEME_BACKGROUND_COLOR: "#0A1020"
+      STREAMLIT_THEME_SECONDARY_BACKGROUND_COLOR: "#121D32"
+      STREAMLIT_THEME_PRIMARY_COLOR: "#46C8B8"
+      STREAMLIT_THEME_TEXT_COLOR: "#E8F0FF"
+    ports:
+      - "127.0.0.1:8501:8501"
+    depends_on:
+      api:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8501/_stcore/health', timeout=4).close()"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+    networks: [front]
+
+  worker:
+    <<: *app
+    command: ["python", "-m", "netpulse.worker"]
+    environment: *backend-env
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [front, data]
+
+networks:
+  front:
+  data:
+    internal: true
+
+volumes:
+  telemetry:
