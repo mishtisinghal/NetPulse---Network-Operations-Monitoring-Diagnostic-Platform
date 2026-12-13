@@ -1,0 +1,8 @@
+altair>=5.5,<7
+fastapi>=0.135,<1
+httpx>=0.28.1,<1
+pandas>=2.3.3,<3
+psycopg[binary]>=3.2.13,<4
+pydantic>=2.12.5,<3
+streamlit>=1.51,<2
+uvicorn>=0.38,<1
